@@ -17,7 +17,10 @@ param(
 
     # Aktive Domain aus der UI; leer = Default-Domain des Tenants ermitteln.
     [Parameter(Mandatory = $false)]
-    [string]$TenantDomain = ''
+    [string]$TenantDomain = '',
+
+    # Bestehende Benutzer: Abteilung aus CSV übernehmen (sonst übersprungen).
+    [switch]$UpdateDepartment
 )
 
 # Unterdrücke Welcome-Message und Telemetrie
@@ -147,8 +150,8 @@ foreach ($row in $csvData) {
     }
 
     # Validiere erforderliche Felder
-    if ([string]::IsNullOrWhiteSpace($Vorname) -or [string]::IsNullOrWhiteSpace($Nachname) -or [string]::IsNullOrWhiteSpace($Password)) {
-        Write-Host "FEHLER: Vorname, Nachname oder Passwort fehlt für: $Vorname $Nachname" -ForegroundColor Red
+    if ([string]::IsNullOrWhiteSpace($Vorname) -or [string]::IsNullOrWhiteSpace($Nachname)) {
+        Write-Host "FEHLER: Vorname oder Nachname fehlt für: $Vorname $Nachname" -ForegroundColor Red
         continue
     }
 
@@ -178,6 +181,13 @@ foreach ($row in $csvData) {
     }
 
     if ($null -eq $existingUser) {
+        if ([string]::IsNullOrWhiteSpace($Password)) {
+            Write-Host "FEHLER: Passwort fehlt für neuen Benutzer ${UPN}" -ForegroundColor Red
+            Write-Host "###USER_FAIL###$UPN###Passwort fehlt"
+            $failedUsers += $UPN
+            continue
+        }
+
         # Benutzer erstellen
         Write-Host "Benutzer existiert nicht, wird erstellt..." -ForegroundColor Yellow
         
@@ -284,10 +294,20 @@ foreach ($row in $csvData) {
             $failedUsers += $UPN
             continue
         }
+    } elseif ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($Abteilung)) {
+        # Bestehender Benutzer: nur Abteilung aktualisieren (nie Passwort/Lizenz).
+        try {
+            Update-MgUser -UserId $existingUser.Id -Department $Abteilung -ErrorAction Stop
+            Write-Host "Benutzer existiert bereits, Abteilung aktualisiert: $UPN ($Abteilung)" -ForegroundColor Green
+        } catch {
+            $msg = $_.Exception.Message
+            Write-Host "FEHLER beim Aktualisieren der Abteilung für ${UPN}: $msg" -ForegroundColor Red
+            Write-Host "###USER_FAIL###$UPN###$msg"
+            $failedUsers += $UPN
+        }
+        continue
     } else {
-        Write-Host "FEHLER: Benutzer existiert bereits: $UPN" -ForegroundColor Red
-        Write-Host "###USER_FAIL###$UPN###Benutzer existiert bereits"
-        $failedUsers += $UPN
+        Write-Host "Benutzer existiert bereits, übersprungen: $UPN" -ForegroundColor Yellow
         continue
     }
 }

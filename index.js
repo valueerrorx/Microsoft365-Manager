@@ -1021,18 +1021,18 @@ function parseCsvText(text) {
 
     const vni = getIdx(['vornamenormalized'])
     const nni = getIdx(['nachnamenormalized'])
-    const ai = getIdx(['abteilung', 'department'])
+    const ai = getIdx(['abteilung', 'klasse', 'department'])
     const oi = getIdx(['büro', 'buero', 'office', 'officelocation'])
     const ii = getIdx(['id', 'schülerkennzahl', 'schuelerkennzahl', 'bpkbf', 'bpk:bf'], { exactOnly: true })
     const ti = getIdx(['usertype', 'type'])
-    const pi = getIdx(['newpassword', 'password', 'passwort'])
+    const gi = getIdx(['geburtsdatum', 'birthdate'])
     const fi = getIdx(['forcechange', 'force'])
 
     const abteilung = ai >= 0 ? (parts[ai] || '').trim() : ''
     const officeLocation = oi >= 0 ? (parts[oi] || '').trim() : ''
     const id = ii >= 0 ? (parts[ii] || '').trim() : ''
     const userType = ti >= 0 ? (parts[ti] || '').trim() : 'Schüler'
-    const pwd = pi >= 0 ? (parts[pi] || '').trim() : ''
+    const geburtsdatum = gi >= 0 ? (parts[gi] || '').trim() : ''
     const forceRaw = fi >= 0 ? (parts[fi] || '').trim() : ''
     const vnorm = vni >= 0 ? (parts[vni] || '').trim() : ''
     const nnorm = nni >= 0 ? (parts[nni] || '').trim() : ''
@@ -1045,7 +1045,7 @@ function parseCsvText(text) {
       officeLocation,
       id,
       userType: userType || 'Schüler',
-      newPassword: pwd,
+      geburtsdatum,
       forceChange: forceRaw === '1' || /true/i.test(forceRaw)
     })
   }
@@ -1296,7 +1296,7 @@ ipcMain.handle('normalize-for-upn', async (_event, text) => normalizeForUPN(text
 
 // ===================== IPC: Bulk Create/Update =====================
 
-ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId } = {}) => {
+ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, updateDepartment } = {}) => {
   try {
     if (!csvData?.length) {
       uiSend('pwsh-log', { type: 'error', message: 'FEHLER: Keine CSV-Daten vorhanden. Bitte zuerst Daten hinzufügen.' })
@@ -1343,7 +1343,8 @@ ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId } 
       ...(bulkAccessToken ? { MS365_GRAPH_ACCESS_TOKEN: bulkAccessToken } : {})
     }
 
-    const pwsh = spawn(psCmd, buildPsSpawnArgs(scriptPath, ['-CSVPath', tmpCsv, '-UpnOrder', order, '-LicenseSkuId', skuId, '-TenantDomain', lastKnownTenantDomain]), {
+    const pwsh = spawn(psCmd, buildPsSpawnArgs(scriptPath, ['-CSVPath', tmpCsv, '-UpnOrder', order, '-LicenseSkuId', skuId, '-TenantDomain', lastKnownTenantDomain,
+      ...(updateDepartment ? ['-UpdateDepartment'] : [])]), {
       cwd: path.dirname(tmpCsv), env
     })
     trackPsProcess(pwsh)

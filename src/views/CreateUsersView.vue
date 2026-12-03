@@ -110,11 +110,12 @@
             <div style="font-size:0.85rem;font-weight:600;margin-bottom:0.5rem;">
               <i class="bi bi-info-circle me-1" style="color:#58a6ff;"></i> Erwartetes CSV-Format
             </div>
-            <pre style="font-family:monospace;font-size:0.78rem;color:#8b949e;margin:0;white-space:pre-wrap;">Vorname;Nachname;Passwort;Abteilung
-Max;Mustermann;Passwort123!;3AHIT
-Anna;Schmidt;Passwort456!;LehrerInnenzimmer</pre>
+            <pre style="font-family:monospace;font-size:0.78rem;color:#8b949e;margin:0;white-space:pre-wrap;">Vorname;Nachname;Geburtsdatum;Klasse
+Max;Mustermann;01.02.2010;3AHIT
+Anna;Schmidt;15.09.2009;4BHIT</pre>
             <div style="font-size:0.78rem;color:#8b949e;margin-top:0.5rem;">
               Trennzeichen: Semikolon oder Komma. Encoding: UTF-8 oder Windows-1252 (Excel).
+              Spalte „Abteilung“ oder „Klasse“ → Abteilung. Passwort = Präfix.Geburtsdatum (Präfix beim Erstellen).
               UPN-Schema, Benutzertyp und Passwortwechsel werden beim Erstellen abgefragt.
             </div>
             <a href="#" @click.prevent="downloadSampleCsv(sampleCsvUrl, 'user-list.csv')" style="display:inline-block;font-size:0.78rem;margin-top:0.5rem;color:#58a6ff;">
@@ -147,7 +148,7 @@ Anna;Schmidt;Passwort456!;LehrerInnenzimmer</pre>
                   <th>Vorname</th>
                   <th>Nachname</th>
                   <th>Abteilung</th>
-                  <th>Passwort</th>
+                  <th>Geburtsdatum</th>
                   <th>UPN Vorschau</th>
                   <th></th>
                 </tr>
@@ -166,7 +167,7 @@ Anna;Schmidt;Passwort456!;LehrerInnenzimmer</pre>
                   <td><input v-model="entry.vorname" type="text" class="form-control form-control-sm" /></td>
                   <td><input v-model="entry.nachname" type="text" class="form-control form-control-sm" /></td>
                   <td><input v-model="entry.abteilung" type="text" class="form-control form-control-sm" /></td>
-                  <td><input v-model="entry.newPassword" type="text" class="form-control form-control-sm" /></td>
+                  <td><input v-model="entry.geburtsdatum" type="text" class="form-control form-control-sm" /></td>
                   <td style="font-family:monospace;font-size:0.72rem;color:#8b949e;">{{ entryLocalPart(entry) }}</td>
                   <td>
                     <button class="btn-action danger" @click="usersStore.csvEntries.splice(i, 1)">
@@ -244,9 +245,23 @@ Anna;Schmidt;Passwort456!;LehrerInnenzimmer</pre>
               </div>
             </div>
 
+            <div class="mb-3">
+              <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">Präfix:</div>
+              <input v-model="bulkConfirm.pwPrefix" type="text" class="form-control form-control-sm" />
+              <div style="font-family:monospace;font-size:0.78rem;color:#8b949e;margin-top:0.25rem;">
+                Passwort = {{ bulkConfirm.pwPrefix.trim() || '…' }}.Geburtsdatum
+              </div>
+            </div>
+
             <div class="form-check mb-3">
               <input class="form-check-input" type="checkbox" v-model="bulkConfirm.forceChange" id="bulkForce" />
               <label class="form-check-label" for="bulkForce" style="font-size:0.83rem;">Passwort bei nächster Anmeldung ändern</label>
+            </div>
+
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" v-model="bulkConfirm.updateDepartment" id="bulkUpdDept" />
+              <label class="form-check-label" for="bulkUpdDept" style="font-size:0.83rem;">Abteilung bestehender Benutzer aktualisieren</label>
+              <div style="font-size:0.75rem;color:#8b949e;">Sonst werden bestehende Benutzer übersprungen. Passwort wird nie geändert.</div>
             </div>
 
             <div
@@ -271,7 +286,7 @@ Anna;Schmidt;Passwort456!;LehrerInnenzimmer</pre>
             <button
               type="button"
               class="btn btn-success btn-sm"
-              :disabled="usersStore.bulkRunning"
+              :disabled="usersStore.bulkRunning || !bulkConfirm.pwPrefix.trim()"
               @click="confirmBulkCreate"
             >
               <i class="bi" :class="usersStore.bulkRunning ? 'bi-arrow-repeat spin' : 'bi-play-fill'"></i>
@@ -304,7 +319,7 @@ const sampleCsvUrl = import.meta.env.BASE_URL + 'user-list.csv'
 
 const tab = ref('single')
 const pwValid = computed(() => validatePassword(singleForm.newPassword).valid)
-const bulkConfirm = reactive({ show: false, licenseSkuId: '', forceChange: true })
+const bulkConfirm = reactive({ show: false, licenseSkuId: '', forceChange: true, updateDepartment: false, pwPrefix: 'Pw' })
 
 const upnOrderLabel = computed(() =>
   upnOrderStore.order === UPN_ORDER_SURNAME_FIRST ? 'nachname.vorname' : 'vorname.nachname'
@@ -416,7 +431,7 @@ function addEmptyRow() {
     nachnameNormalized: '',
     abteilung: '',
     officeLocation: '',
-    newPassword: ''
+    geburtsdatum: ''
   })
 }
 
@@ -432,14 +447,15 @@ onMounted(() => {
 
 async function confirmBulkCreate() {
   if (!usersStore.csvEntries.length) return
-  // Password-change policy is chosen once in this dialog and applied to every row.
+  // Password-change policy and prefix are chosen once in this dialog; password = Präfix.Geburtsdatum.
   for (const entry of usersStore.csvEntries) {
     entry.forceChange = bulkConfirm.forceChange
+    entry.newPassword = entry.geburtsdatum ? `${bulkConfirm.pwPrefix.trim()}.${entry.geburtsdatum.trim()}` : ''
   }
   usersStore.bulkLogs = []
   usersStore.failedUsers = []
   usersStore.failedUserDetails = {}
-  await usersStore.runBulkCreate(bulkConfirm.licenseSkuId)
+  await usersStore.runBulkCreate(bulkConfirm.licenseSkuId, { updateDepartment: bulkConfirm.updateDepartment })
   bulkConfirm.show = false
 }
 </script>
