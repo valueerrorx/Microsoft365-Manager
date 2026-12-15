@@ -60,6 +60,15 @@
               searchable
             />
           </div>
+          <div class="col-auto">
+            <MultiSelectFilter
+              v-model="filterOffices"
+              v-model:invert="filterOfficesInvert"
+              :options="officeOptions"
+              placeholder="Alle Büros"
+              searchable
+            />
+          </div>
           <div class="col-auto ms-auto d-flex align-items-center gap-2">
             <span style="font-size:0.8rem;color:#8b949e;">{{ filteredUsers.length }} Treffer</span>
             <button class="btn btn-outline-secondary btn-sm" :disabled="!filteredUsers.length" @click="exportUsersCsv">
@@ -874,6 +883,8 @@ const filterDepts = ref([])
 const filterDeptsInvert = ref(false)
 const filterLicenseSkus = ref([])
 const filterLicenseInvert = ref(false)
+const filterOffices = ref([])
+const filterOfficesInvert = ref(false)
 const sortKey = ref('displayName')
 const sortDir = ref(1) // 1 = asc, -1 = desc
 const currentPage = ref(1)
@@ -888,6 +899,12 @@ const departments = computed(() => {
 const deptOptions = computed(() => {
   const opts = departments.value.map((d) => ({ value: d, label: d }))
   if (usersStore.users.some((u) => !u.department)) opts.push({ value: '__none__', label: '(ohne Abteilung)' })
+  return opts
+})
+// Büro-Optionen (z.B. Schuljahr-Stempel "SJ 2026/27"); '__none__' = Benutzer ohne Büro.
+const officeOptions = computed(() => {
+  const opts = [...new Set(usersStore.users.map((u) => u.officeLocation).filter(Boolean))].sort().map((o) => ({ value: o, label: o }))
+  if (usersStore.users.some((u) => !u.officeLocation)) opts.push({ value: '__none__', label: '(ohne Büro)' })
   return opts
 })
 // '__none__' = Benutzer ohne zugewiesene Lizenz.
@@ -930,6 +947,15 @@ const filteredUsers = computed(() => {
       return filterLicenseInvert.value ? !match : match
     })
   }
+  if (filterOffices.value.includes(MSF_NONE)) { if (!filterOfficesInvert.value) list = [] }
+  else if (filterOffices.value.length) {
+    const want = new Set(filterOffices.value)
+    const wantNone = want.has('__none__')
+    list = list.filter((u) => {
+      const match = (wantNone && !u.officeLocation) || want.has(u.officeLocation)
+      return filterOfficesInvert.value ? !match : match
+    })
+  }
 
   return [...list].sort((a, b) => {
     const key = sortKey.value
@@ -955,7 +981,7 @@ const paginatedUsers = computed(() => {
   return filteredUsers.value.slice(start, start + ps)
 })
 
-watch([filterStatus, filterDepts, filterDeptsInvert, filterLicenseSkus, filterLicenseInvert], () => {
+watch([filterStatus, filterDepts, filterDeptsInvert, filterLicenseSkus, filterLicenseInvert, filterOffices, filterOfficesInvert], () => {
   currentPage.value = 1
 })
 

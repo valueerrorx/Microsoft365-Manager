@@ -20,7 +20,17 @@ param(
     [string]$TenantDomain = '',
 
     # Bestehende Benutzer: Abteilung aus CSV übernehmen (sonst übersprungen).
-    [switch]$UpdateDepartment
+    [switch]$UpdateDepartment,
+
+    # Bestehende Benutzer: Anzeigename "Nachname Vorname" neu setzen.
+    [switch]$UpdateDisplayName,
+
+    # Nicht vorhandene Benutzer nicht anlegen (nur aktualisieren).
+    [switch]$SkipCreate,
+
+    # Gruppen-IDs (kommagetrennt): neue/aktualisierte Benutzer werden Mitglied.
+    [Parameter(Mandatory = $false)]
+    [string]$GroupIds = ''
 )
 
 # Unterdrücke Welcome-Message und Telemetrie
@@ -110,6 +120,35 @@ function Normalize-ForUPN {
     return $Text
 }
 
+# Schuljahr-Stempel fürs Büro (ab September neues Schuljahr): z.B. "SJ 2026/27".
+# Markiert jeden Benutzer der Import-CSV; wer ihn nicht bekommt, war nicht in der Liste (Abgänger).
+$__now = Get-Date
+$__syStart = if ($__now.Month -ge 9) { $__now.Year } else { $__now.Year - 1 }
+$schoolYearOffice = "SJ $__syStart/$((($__syStart + 1) % 100).ToString('00'))"
+Write-Host "Büro-Stempel (wenn CSV kein Büro hat): $schoolYearOffice" -ForegroundColor Cyan
+
+$groupIdList = @($GroupIds -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+# Benutzer den gewählten Gruppen hinzufügen; "bereits Mitglied" zählt nicht als Fehler. Gibt Fehlertext oder '' zurück.
+function Add-UserToGroups {
+    param([string]$UserId, [string]$UPN)
+    $errors = @()
+    foreach ($gid in $groupIdList) {
+        try {
+            $payload = @{ "@odata.id" = "https://graph.microsoft.com/v1.0/directoryObjects/$UserId" }
+            Invoke-MgGraphRequest -Method POST -Uri "/v1.0/groups/$gid/members/`$ref" -Body $payload -ErrorAction Stop
+            Write-Host "Gruppe hinzugefügt: $UPN -> $gid" -ForegroundColor Green
+        } catch {
+            $raw = "$($_.Exception.Message)"
+            if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $raw += " $($_.ErrorDetails.Message)" }
+            if ($raw.ToLowerInvariant().Contains('already exist')) { continue }
+            Write-Host "FEHLER bei Gruppe $gid für ${UPN}: $raw" -ForegroundColor Red
+            $errors += "Gruppe ${gid}: $raw"
+        }
+    }
+    return ($errors -join '; ')
+}
+
 # Stelle sicher, dass CSV als UTF-8 gelesen wird
 $Utf8Encoding = [System.Text.Encoding]::UTF8
 $csvContent = Get-Content -Path $CSVFilePath -Raw -Encoding UTF8
@@ -180,7 +219,10 @@ foreach ($row in $csvData) {
         # Benutzer existiert nicht
     }
 
-    if ($null -eq $existingUser) {
+    if ($null -eq $existingUser -and $SkipCreate) {
+        Write-Host "Benutzer existiert nicht, übersprungen (nur aktualisieren): $UPN" -ForegroundColor Yellow
+        continue
+    } elseif ($null -eq $existingUser) {
         if ([string]::IsNullOrWhiteSpace($Password)) {
             Write-Host "FEHLER: Passwort fehlt für neuen Benutzer ${UPN}" -ForegroundColor Red
             Write-Host "###USER_FAIL###$UPN###Passwort fehlt"
@@ -207,9 +249,7 @@ foreach ($row in $csvData) {
         if (-not [string]::IsNullOrWhiteSpace($Abteilung)) {
             $newUserParams['Department'] = $Abteilung
         }
-        if (-not [string]::IsNullOrWhiteSpace($OfficeLocation)) {
-            $newUserParams['OfficeLocation'] = $OfficeLocation
-        }
+        $newUserParams['OfficeLocation'] = if ([string]::IsNullOrWhiteSpace($OfficeLocation)) { $schoolYearOffice } else { $OfficeLocation }
 
         try {
             $newUser = New-MgUser @newUserParams
@@ -226,6 +266,14 @@ foreach ($row in $csvData) {
 
                 # Kurze Pause, damit der Benutzer vollständig im System erstellt wird
                 Start-Sleep -Seconds 2
+
+                if ($groupIdList.Count -gt 0) {
+                    $groupErr = Add-UserToGroups -UserId $newUser.Id -UPN $UPN
+                    if ($groupErr) {
+                        Write-Host "###USER_FAIL###$UPN###$groupErr"
+                        $failedUsers += $UPN
+                    }
+                }
 
                 # Lizenz zuweisen (SKU aus der UI-Auswahl)
                 if ($null -ne $licenseSkuId) {
@@ -294,20 +342,33 @@ foreach ($row in $csvData) {
             $failedUsers += $UPN
             continue
         }
-    } elseif ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($Abteilung)) {
-        # Bestehender Benutzer: nur Abteilung aktualisieren (nie Passwort/Lizenz).
+    } else {
+        # Bestehender Benutzer: nur Abteilung/Anzeigename (optional) + Schuljahr-Stempel im Büro (nie Passwort/Lizenz).
+        $updateMode = ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($Abteilung)) -or $UpdateDisplayName
+        $updateParams = @{}
+        if ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($Abteilung)) { $updateParams['Department'] = $Abteilung }
+        if ($UpdateDisplayName) { $updateParams['DisplayName'] = $DisplayName }
+        if ([string]::IsNullOrWhiteSpace($OfficeLocation)) { $updateParams['OfficeLocation'] = $schoolYearOffice }
+        if ($updateParams.Count -eq 0) {
+            Write-Host "Benutzer existiert bereits, übersprungen: $UPN" -ForegroundColor Yellow
+            continue
+        }
         try {
-            Update-MgUser -UserId $existingUser.Id -Department $Abteilung -ErrorAction Stop
-            Write-Host "Benutzer existiert bereits, Abteilung aktualisiert: $UPN ($Abteilung)" -ForegroundColor Green
+            Update-MgUser -UserId $existingUser.Id @updateParams -ErrorAction Stop
+            Write-Host "Benutzer existiert bereits, aktualisiert: $UPN ($($updateParams.Keys -join ', '))" -ForegroundColor Green
+            if ($updateMode -and $groupIdList.Count -gt 0) {
+                $groupErr = Add-UserToGroups -UserId $existingUser.Id -UPN $UPN
+                if ($groupErr) {
+                    Write-Host "###USER_FAIL###$UPN###$groupErr"
+                    $failedUsers += $UPN
+                }
+            }
         } catch {
             $msg = $_.Exception.Message
-            Write-Host "FEHLER beim Aktualisieren der Abteilung für ${UPN}: $msg" -ForegroundColor Red
+            Write-Host "FEHLER beim Aktualisieren für ${UPN}: $msg" -ForegroundColor Red
             Write-Host "###USER_FAIL###$UPN###$msg"
             $failedUsers += $UPN
         }
-        continue
-    } else {
-        Write-Host "Benutzer existiert bereits, übersprungen: $UPN" -ForegroundColor Yellow
         continue
     }
 }

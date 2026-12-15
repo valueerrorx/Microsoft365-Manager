@@ -1296,7 +1296,7 @@ ipcMain.handle('normalize-for-upn', async (_event, text) => normalizeForUPN(text
 
 // ===================== IPC: Bulk Create/Update =====================
 
-ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, updateDepartment } = {}) => {
+ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, updateDepartment, updateDisplayName, skipCreate, groupIds = [] } = {}) => {
   try {
     if (!csvData?.length) {
       uiSend('pwsh-log', { type: 'error', message: 'FEHLER: Keine CSV-Daten vorhanden. Bitte zuerst Daten hinzufügen.' })
@@ -1344,7 +1344,10 @@ ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, u
     }
 
     const pwsh = spawn(psCmd, buildPsSpawnArgs(scriptPath, ['-CSVPath', tmpCsv, '-UpnOrder', order, '-LicenseSkuId', skuId, '-TenantDomain', lastKnownTenantDomain,
-      ...(updateDepartment ? ['-UpdateDepartment'] : [])]), {
+      ...(updateDepartment ? ['-UpdateDepartment'] : []),
+      ...(updateDisplayName ? ['-UpdateDisplayName'] : []),
+      ...(skipCreate ? ['-SkipCreate'] : []),
+      ...(groupIds.length ? ['-GroupIds', groupIds.filter((g) => /^[0-9a-f-]{36}$/i.test(g)).join(',')] : [])]), {
       cwd: path.dirname(tmpCsv), env
     })
     trackPsProcess(pwsh)

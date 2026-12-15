@@ -8,3 +8,4 @@ PATH^license^skus^usersStore.licenses via IPC get-licenses (scripts/get-ms365-li
 RULE^domain^active^active domain = tenant default VerifiedDomain; resolved in ensure-graph-connection.ps1, cached userData/tenant-domain.json as lastKnownTenantDomain, passed to update-user-passwords.ps1 -TenantDomain
 IPC^domain^list^get-tenant-domains -> scripts/get-tenant-domains.ps1 {domains[{name,isDefault,isInitial,type}],defaultDomain}
 IPC^domain^pick^set-active-domain pins domain in userData/tenant-domain.json; pinned wins over script tenantDomain in onGraphResponse
+RULE^import^officeStamp^update-user-passwords.ps1 sets OfficeLocation="SJ YYYY/YY" (new SY from Sept) on every CSV user w/o own Büro incl existing → leavers = no current stamp; JS copy in CreateUsersView schoolYearOffice

@@ -127,7 +127,17 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
         <!-- CSV Preview Table -->
         <div v-if="usersStore.csvEntries.length">
           <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-            <span style="font-size:0.875rem;font-weight:600;">{{ usersStore.csvEntries.length }} Einträge bereit</span>
+            <span style="font-size:0.875rem;font-weight:600;">
+              {{ usersStore.csvEntries.length }} Einträge bereit
+              <template v-if="usersStore.users.length">
+                <span class="ms-2" style="color:#3fb950;">{{ matchCounts.new }} neu</span>
+                <span class="ms-2" style="color:#8b949e;">{{ matchCounts.exists }} vorhanden</span>
+                <span class="ms-2" style="color:#d29922;">{{ matchCounts.unclear }} unklar</span>
+              </template>
+              <span v-else class="ms-2" style="font-weight:400;color:#8b949e;">
+                {{ usersStore.loading ? 'Benutzerliste wird geladen…' : 'Benutzerliste nicht geladen – kein Abgleich' }}
+              </span>
+            </span>
             <div class="d-flex align-items-center gap-3 flex-wrap">
               <button v-if="usersStore.bulkRunning" class="btn btn-outline-danger" @click="cancelRunningPs">
                 <i class="bi bi-stop-fill"></i> Stoppen
@@ -150,6 +160,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <th>Abteilung</th>
                   <th>Geburtsdatum</th>
                   <th>UPN Vorschau</th>
+                  <th>Status</th>
                   <th></th>
                 </tr>
               </thead>
@@ -169,6 +180,19 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <td><input v-model="entry.abteilung" type="text" class="form-control form-control-sm" /></td>
                   <td><input v-model="entry.geburtsdatum" type="text" class="form-control form-control-sm" /></td>
                   <td style="font-family:monospace;font-size:0.72rem;color:#8b949e;">{{ entryLocalPart(entry) }}</td>
+                  <td style="font-size:0.8rem;white-space:nowrap;">
+                    <span v-if="entryMatches[i]?.status === 'new'" style="color:#3fb950;"><i class="bi bi-plus-circle me-1"></i>neu</span>
+                    <span v-else-if="entryMatches[i]?.status === 'exists'" style="color:#8b949e;" :title="entryMatches[i].user.displayName">
+                      <i class="bi bi-check-circle me-1"></i>vorhanden
+                    </span>
+                    <span
+                      v-else-if="entryMatches[i]?.status === 'unclear'"
+                      style="color:#d29922;"
+                      :title="'Ähnlicher Benutzer: ' + entryMatches[i].user.displayName + ' (' + entryMatches[i].user.userPrincipalName + ') – würde neu angelegt'"
+                    >
+                      <i class="bi bi-question-circle me-1"></i>unklar
+                    </span>
+                  </td>
                   <td>
                     <button class="btn-action danger" @click="usersStore.csvEntries.splice(i, 1)">
                       <i class="bi bi-trash"></i>
@@ -199,7 +223,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
 
     <!-- Bulk create confirm -->
     <div v-if="bulkConfirm.show" class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.6);">
-      <div class="modal-dialog">
+      <div class="modal-dialog modal-lg">
         <div class="modal-content">
           <div class="modal-header">
             <h5 class="modal-title">
@@ -213,65 +237,112 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
               <strong>{{ usersStore.csvEntries.length }}</strong> Benutzer werden erstellt oder aktualisiert.
             </p>
 
-            <div class="mb-3">
-              <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">UPN-Schema</div>
-              <UpnOrderRadios name="upn-order-confirm" />
-            </div>
+            <div class="row g-4">
+              <div class="col-md-6">
+                <div class="mb-3">
+                  <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">UPN-Schema</div>
+                  <UpnOrderRadios name="upn-order-confirm" />
+                </div>
 
-            <div class="mb-3">
-              <div class="d-flex align-items-center justify-content-between" style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">
-                <span>Lizenz</span>
-                <button
-                  class="btn btn-link p-0"
-                  style="font-size:0.78rem;text-decoration:none;"
-                  :disabled="usersStore.licensesLoading"
-                  @click="usersStore.fetchLicenses()"
+                <div
+                  class="alert mb-3 py-2"
+                  style="background:rgba(88,166,255,0.08);border:1px solid rgba(88,166,255,0.25);color:#e6edf3;font-size:0.83rem;"
                 >
-                  <i class="bi" :class="usersStore.licensesLoading ? 'bi-arrow-repeat spin' : 'bi-arrow-clockwise'"></i>
-                  Aktualisieren
-                </button>
-              </div>
-              <select v-model="bulkConfirm.licenseSkuId" class="form-select form-select-sm">
-                <option value="">Keine Lizenz zuweisen</option>
-                <option v-for="sku in usersStore.licenses" :key="sku.skuId" :value="sku.skuId">
-                  {{ licenseOptionLabel(sku) }}
-                </option>
-              </select>
-              <div v-if="!usersStore.licenses.length" style="font-size:0.78rem;color:#8b949e;margin-top:0.25rem;">
-                Keine Lizenzen geladen.
-              </div>
-              <div v-else-if="selectedLicenseShort" style="font-size:0.78rem;color:#f0883e;margin-top:0.25rem;">
-                Nur noch {{ selectedLicenseFree }} freie Lizenzen für {{ usersStore.csvEntries.length }} Benutzer.
-              </div>
-            </div>
+                  <i class="bi bi-info-circle me-1" style="color:#58a6ff;"></i>
+                  <span style="font-family:monospace;color:#58a6ff;">{{ upnOrderLabel }}@{{ authStore.tenantDomain || 'domain' }}</span>
+                  <div v-if="confirmUpnSample" style="font-family:monospace;color:#8b949e;font-size:0.78rem;margin-top:0.25rem;">
+                    z.B. {{ confirmUpnSample }}
+                  </div>
+                  <div style="color:#8b949e;font-size:0.78rem;margin-top:0.25rem;">
+                    Büro = <span style="font-family:monospace;">{{ schoolYearOffice }}</span> für alle CSV-Benutzer ohne eigenes Büro (auch bestehende).
+                  </div>
+                </div>
 
-            <div class="mb-3">
-              <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">Präfix:</div>
-              <input v-model="bulkConfirm.pwPrefix" type="text" class="form-control form-control-sm" />
-              <div style="font-family:monospace;font-size:0.78rem;color:#8b949e;margin-top:0.25rem;">
-                Passwort = {{ bulkConfirm.pwPrefix.trim() || '…' }}.Geburtsdatum
+                <div class="mb-3">
+                  <div class="d-flex align-items-center justify-content-between" style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">
+                    <span>Lizenz</span>
+                    <button
+                      class="btn btn-link p-0"
+                      style="font-size:0.78rem;text-decoration:none;"
+                      :disabled="usersStore.licensesLoading"
+                      @click="usersStore.fetchLicenses()"
+                    >
+                      <i class="bi" :class="usersStore.licensesLoading ? 'bi-arrow-repeat spin' : 'bi-arrow-clockwise'"></i>
+                      Aktualisieren
+                    </button>
+                  </div>
+                  <select v-model="bulkConfirm.licenseSkuId" class="form-select form-select-sm" :disabled="bulkCreateFieldsDisabled">
+                    <option value="">Keine Lizenz zuweisen</option>
+                    <option v-for="sku in usersStore.licenses" :key="sku.skuId" :value="sku.skuId">
+                      {{ licenseOptionLabel(sku) }}
+                    </option>
+                  </select>
+                  <div v-if="!usersStore.licenses.length" style="font-size:0.78rem;color:#8b949e;margin-top:0.25rem;">
+                    Keine Lizenzen geladen.
+                  </div>
+                  <div v-else-if="selectedLicenseShort" style="font-size:0.78rem;color:#f0883e;margin-top:0.25rem;">
+                    Nur noch {{ selectedLicenseFree }} freie Lizenzen für {{ usersStore.csvEntries.length }} Benutzer.
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">Präfix:</div>
+                  <input v-model="bulkConfirm.pwPrefix" type="text" class="form-control form-control-sm" :disabled="bulkCreateFieldsDisabled" />
+                  <div style="font-family:monospace;font-size:0.78rem;color:#8b949e;margin-top:0.25rem;">
+                    Passwort = {{ bulkConfirm.pwPrefix.trim() || '…' }}.Geburtsdatum
+                  </div>
+                </div>
+
+                <div class="form-check mb-3">
+                  <input class="form-check-input" type="checkbox" v-model="bulkConfirm.forceChange" id="bulkForce" :disabled="bulkCreateFieldsDisabled" />
+                  <label class="form-check-label" for="bulkForce" style="font-size:0.83rem;">Passwort bei nächster Anmeldung ändern</label>
+                </div>
               </div>
-            </div>
+              <div class="col-md-6">
+                <div class="form-check mb-3">
+                  <input class="form-check-input" type="checkbox" v-model="bulkConfirm.updateDepartment" id="bulkUpdDept" />
+                  <label class="form-check-label" for="bulkUpdDept" style="font-size:0.83rem;">Abteilung bestehender Benutzer aktualisieren</label>
+                </div>
 
-            <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" v-model="bulkConfirm.forceChange" id="bulkForce" />
-              <label class="form-check-label" for="bulkForce" style="font-size:0.83rem;">Passwort bei nächster Anmeldung ändern</label>
-            </div>
+                <div class="form-check mb-1">
+                  <input class="form-check-input" type="checkbox" v-model="bulkConfirm.updateDisplayName" id="bulkUpdDisp" />
+                  <label class="form-check-label" for="bulkUpdDisp" style="font-size:0.83rem;">Anzeigename bestehender Benutzer neu setzen („Nachname Vorname“)</label>
+                  <div style="font-size:0.75rem;color:#8b949e;">Sonst werden bestehende Benutzer übersprungen. Passwort wird nie geändert.</div>
+                </div>
 
-            <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" v-model="bulkConfirm.updateDepartment" id="bulkUpdDept" />
-              <label class="form-check-label" for="bulkUpdDept" style="font-size:0.83rem;">Abteilung bestehender Benutzer aktualisieren</label>
-              <div style="font-size:0.75rem;color:#8b949e;">Sonst werden bestehende Benutzer übersprungen. Passwort wird nie geändert.</div>
-            </div>
+                <div v-if="bulkUpdateMode" class="form-check mb-3">
+                  <input class="form-check-input" type="checkbox" v-model="bulkConfirm.createMissing" id="bulkCreateMissing" />
+                  <label class="form-check-label" for="bulkCreateMissing" style="font-size:0.83rem;">Nicht vorhandene Benutzer anlegen</label>
+                </div>
+                <div v-else class="mb-3"></div>
 
-            <div
-              class="alert mb-0 py-2"
-              style="background:rgba(88,166,255,0.08);border:1px solid rgba(88,166,255,0.25);color:#e6edf3;font-size:0.83rem;"
-            >
-              <i class="bi bi-info-circle me-1" style="color:#58a6ff;"></i>
-              <span style="font-family:monospace;color:#58a6ff;">{{ upnOrderLabel }}@{{ authStore.tenantDomain || 'domain' }}</span>
-              <div v-if="confirmUpnSample" style="font-family:monospace;color:#8b949e;font-size:0.78rem;margin-top:0.25rem;">
-                z.B. {{ confirmUpnSample }}
+                <div class="mb-3">
+                  <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">
+                    Gruppen <span v-if="bulkConfirm.groupIds.length">({{ bulkConfirm.groupIds.length }} gewählt)</span>
+                  </div>
+                  <input
+                    v-model="bulkGroupSearch"
+                    type="text"
+                    class="form-control form-control-sm mb-1"
+                    placeholder="Gruppe suchen..."
+                    :disabled="groupsStore.loading"
+                  />
+                  <div v-if="groupsStore.loading" style="font-size:0.78rem;color:#8b949e;">Gruppen werden geladen...</div>
+                  <div v-else class="group-picker-list">
+                    <label
+                      v-for="g in filteredBulkGroups"
+                      :key="g.id"
+                      class="d-flex align-items-center gap-2 py-1 px-2 group-picker-row"
+                      :class="{ 'group-picker-row-active': bulkConfirm.groupIds.includes(g.id) }"
+                      style="font-size:0.8rem;"
+                    >
+                      <input v-model="bulkConfirm.groupIds" type="checkbox" class="form-check-input mt-0" :value="g.id" />
+                      <span style="color:#e6edf3;">{{ g.displayName || g.id }}</span>
+                    </label>
+                    <div v-if="!filteredBulkGroups.length" class="py-2 text-center" style="font-size:0.78rem;color:#8b949e;">Keine Gruppen</div>
+                  </div>
+                  <div style="font-size:0.75rem;color:#8b949e;margin-top:0.25rem;">Gilt für neu angelegte und aktualisierte Benutzer.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -286,7 +357,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
             <button
               type="button"
               class="btn btn-success btn-sm"
-              :disabled="usersStore.bulkRunning || !bulkConfirm.pwPrefix.trim()"
+              :disabled="usersStore.bulkRunning || (!bulkCreateFieldsDisabled && !bulkConfirm.pwPrefix.trim())"
               @click="confirmBulkCreate"
             >
               <i class="bi" :class="usersStore.bulkRunning ? 'bi-arrow-repeat spin' : 'bi-play-fill'"></i>
@@ -304,6 +375,7 @@ import { ref, computed, reactive, onMounted } from 'vue'
 import { useUsersStore } from '../stores/usersStore'
 import { useAuthStore } from '../stores/authStore'
 import { useUpnOrderStore } from '../stores/upnOrderStore'
+import { useGroupsStore } from '../stores/groupsStore'
 import PasswordInput from '../components/PasswordInput.vue'
 import UpnOrderRadios from '../components/UpnOrderRadios.vue'
 import { validatePassword } from '../utils/passwordValidator.js'
@@ -315,11 +387,29 @@ import { downloadSampleCsv } from '../utils/downloadFile.js'
 const usersStore = useUsersStore()
 const authStore = useAuthStore()
 const upnOrderStore = useUpnOrderStore()
+const groupsStore = useGroupsStore()
 const sampleCsvUrl = import.meta.env.BASE_URL + 'user-list.csv'
 
 const tab = ref('single')
 const pwValid = computed(() => validatePassword(singleForm.newPassword).valid)
-const bulkConfirm = reactive({ show: false, licenseSkuId: '', forceChange: true, updateDepartment: false, pwPrefix: 'Pw' })
+const bulkConfirm = reactive({ show: false, licenseSkuId: '', forceChange: true, updateDepartment: false, updateDisplayName: false, createMissing: false, groupIds: [], pwPrefix: 'Pw' })
+const bulkGroupSearch = ref('')
+// School-year stamp shown in the dialog; must match $schoolYearOffice in update-user-passwords.ps1 (new year from September).
+const schoolYearOffice = computed(() => {
+  const now = new Date()
+  const start = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1
+  return `SJ ${start}/${String((start + 1) % 100).padStart(2, '0')}`
+})
+// Static (non-dynamic) groups matching the search; dynamic groups reject manual members.
+const filteredBulkGroups = computed(() => {
+  const q = bulkGroupSearch.value.trim().toLowerCase()
+  return groupsStore.groups.filter((g) => !g.isDynamic && (!q ||
+    (g.displayName || '').toLowerCase().includes(q) || (g.mailNickname || '').toLowerCase().includes(q)))
+})
+// Update mode: only existing users are updated unless "createMissing" is checked.
+const bulkUpdateMode = computed(() => bulkConfirm.updateDepartment || bulkConfirm.updateDisplayName)
+// License/password fields only matter when new users get created.
+const bulkCreateFieldsDisabled = computed(() => bulkUpdateMode.value && !bulkConfirm.createMissing)
 
 const upnOrderLabel = computed(() =>
   upnOrderStore.order === UPN_ORDER_SURNAME_FIRST ? 'nachname.vorname' : 'vorname.nachname'
@@ -363,6 +453,47 @@ const singlePreview = computed(() => {
     upn: buildUpn(singleForm.vorname, singleForm.nachname, domain, upnOrderStore.order),
     displayName: `${singleForm.nachname} ${singleForm.vorname}`
   }
+})
+
+// Lookup maps over the tenant users for the import preview (UPN, UPN local-part, normalized surname).
+const userIndex = computed(() => {
+  const byUpn = new Map()
+  const byLocal = new Map()
+  const bySurname = new Map()
+  for (const u of usersStore.users) {
+    const upn = String(u.userPrincipalName || '').toLowerCase()
+    byUpn.set(upn, u)
+    byLocal.set(upn.split('@')[0], u)
+    const sn = normalizeForUPN(u.surname)
+    if (!sn) continue
+    if (!bySurname.has(sn)) bySurname.set(sn, [])
+    bySurname.get(sn).push(u)
+  }
+  return { byUpn, byLocal, bySurname }
+})
+
+// Classify each CSV row like the create script does: exact UPN = exists, similar name = unclear, else new.
+const entryMatches = computed(() => {
+  if (!usersStore.users.length) return []
+  const { byUpn, byLocal, bySurname } = userIndex.value
+  const domain = authStore.tenantDomain || ''
+  return usersStore.csvEntries.map((entry) => {
+    const upn = buildUpn(entry.vorname, entry.nachname, domain, upnOrderStore.order).toLowerCase()
+    if (!upn) return null
+    if (byUpn.has(upn)) return { status: 'exists', user: byUpn.get(upn) }
+    const vn = normalizeForUPN(entry.vorname)
+    const similar = byLocal.get(upn.split('@')[0]) || (bySurname.get(normalizeForUPN(entry.nachname)) || []).find((u) => {
+      const fn = normalizeForUPN(u.givenName)
+      return fn && (fn.startsWith(vn) || vn.startsWith(fn))
+    })
+    return similar ? { status: 'unclear', user: similar } : { status: 'new' }
+  })
+})
+
+const matchCounts = computed(() => {
+  const c = { new: 0, exists: 0, unclear: 0 }
+  for (const m of entryMatches.value) if (m) c[m.status]++
+  return c
 })
 
 function entryLocalPart(entry) {
@@ -421,6 +552,7 @@ async function importCsv() {
     delete entry.forceChange
   }
   if (usersStore.csvEntries.length) tab.value = 'csv'
+  if (usersStore.csvEntries.length && !usersStore.users.length) usersStore.fetchUsers()
 }
 
 function addEmptyRow() {
@@ -438,11 +570,13 @@ function addEmptyRow() {
 async function openBulkConfirm() {
   if (!usersStore.csvEntries.length) return
   bulkConfirm.show = true
+  if (!groupsStore.groups.length && !groupsStore.loading) groupsStore.fetchGroupsDetail()
   if (!usersStore.licenses.length) await usersStore.fetchLicenses()
 }
 
 onMounted(() => {
   if (!usersStore.licenses.length) usersStore.fetchLicenses()
+  if (usersStore.csvEntries.length && !usersStore.users.length) usersStore.fetchUsers()
 })
 
 async function confirmBulkCreate() {
@@ -455,12 +589,21 @@ async function confirmBulkCreate() {
   usersStore.bulkLogs = []
   usersStore.failedUsers = []
   usersStore.failedUserDetails = {}
-  await usersStore.runBulkCreate(bulkConfirm.licenseSkuId, { updateDepartment: bulkConfirm.updateDepartment })
+  await usersStore.runBulkCreate(bulkConfirm.licenseSkuId, {
+    updateDepartment: bulkConfirm.updateDepartment,
+    updateDisplayName: bulkConfirm.updateDisplayName,
+    skipCreate: bulkCreateFieldsDisabled.value,
+    groupIds: bulkConfirm.groupIds
+  })
   bulkConfirm.show = false
 }
 </script>
 
 <style scoped>
+.group-picker-list { max-height: 180px; overflow: auto; border: 1px solid #30363d; border-radius: 6px; background: rgba(0, 0, 0, 0.12); }
+.group-picker-row { cursor: pointer; border-bottom: 1px solid rgba(48, 54, 61, 0.55); margin: 0; }
+.group-picker-row:hover { background: rgba(88, 166, 255, 0.06); }
+.group-picker-row-active { background: rgba(88, 166, 255, 0.12); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .row-has-error { background: rgba(248,81,73,0.06); }
