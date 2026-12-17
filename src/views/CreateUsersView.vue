@@ -114,8 +114,20 @@
               <input v-model="klasseAs" class="form-check-input mt-0" type="radio" name="klasse-as" value="abteilung" style="width:14px;height:14px;flex:none;" />
               Abteilung
             </label>
+            <label class="d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;color:#e6edf3;" :style="{ opacity: idAs === 'position' ? 0.4 : 1 }">
+              <input v-model="klasseAs" class="form-check-input mt-0" type="radio" name="klasse-as" value="position" style="width:14px;height:14px;flex:none;" :disabled="idAs === 'position'" />
+              Position
+            </label>
+          </div>
+          <span class="csv-opts-label">Spalte bPK-BF:</span>
+          <div style="line-height:1.2;" role="radiogroup" aria-label="Schülerkennzahl/bPK-BF verwenden als">
+            <span style="color:#8b949e;">Feld:</span>
             <label class="d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;color:#e6edf3;">
-              <input v-model="klasseAs" class="form-check-input mt-0" type="radio" name="klasse-as" value="position" style="width:14px;height:14px;flex:none;" />
+              <input v-model="idAs" class="form-check-input mt-0" type="radio" name="id-as" value="postalCode" style="width:14px;height:14px;flex:none;" />
+              Postleitzahl
+            </label>
+            <label class="d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;color:#e6edf3;" :style="{ opacity: klasseAs === 'position' ? 0.4 : 1 }">
+              <input v-model="idAs" class="form-check-input mt-0" type="radio" name="id-as" value="position" style="width:14px;height:14px;flex:none;" :disabled="klasseAs === 'position'" />
               Position
             </label>
           </div>
@@ -140,8 +152,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <div style="font-size:0.72rem;">Ziel oben bei „Spalte Klasse“ wählen.</div>
                 </li>
                 <li>
-                  <strong>Schülerkennzahl</strong>, <strong>BPKBF</strong>, <strong>bPK:BF</strong> oder <strong>ID</strong> → <em>Postleitzahl</em> (postalCode)
-                  <div style="font-size:0.72rem;">Vorgabe BMB/Bildungsportal für bPK-BF; beim Erstellen abwählbar.</div>
+                  <strong>Schülerkennzahl</strong>, <strong>BPKBF</strong>, <strong>bPK:BF</strong> oder <strong>ID</strong> → <em>Postleitzahl</em> (postalCode) <em>oder</em> <em>Position</em> (jobTitle)
                 </li>
               </ul>
               <div style="color:#c9d1d9;font-weight:600;">Hinweise</div>
@@ -156,7 +167,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                 <li>
                   Beim Erstellen wählbar:
                   <div style="font-size:0.72rem;">
-                    Lizenz · Gruppen · Passwort-Präfix · Passwortwechsel bei Anmeldung · PLZ aus Schülerkennzahl/bPK-BF<br />
+                    Lizenz · Gruppen · Passwort-Präfix · Passwortwechsel bei Anmeldung · Schülerkennzahl/bPK-BF setzen (ja/nein)<br />
                     Bestehende Benutzer nur aktualisieren: Abteilung/Position und/oder Anzeigename (optional fehlende anlegen)
                   </div>
                 </li>
@@ -202,7 +213,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <th>Vorname</th>
                   <th>Nachname</th>
                   <th>{{ klasseLabel }}</th>
-                  <th v-if="csvHasId">ID / bPK-BF</th>
+                  <th v-if="csvHasId">{{ idLabel }}</th>
                   <th>Geburtsdatum</th>
                   <th>UPN Vorschau</th>
                   <th>Status</th>
@@ -341,7 +352,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
 
                 <div v-if="csvHasId" class="form-check mb-3">
                   <input class="form-check-input" type="checkbox" v-model="bulkConfirm.setPostalCode" id="bulkSetPlz" />
-                  <label class="form-check-label" for="bulkSetPlz" style="font-size:0.83rem;">Schülerkennzahl/bPK-BF als Postleitzahl setzen</label>
+                  <label class="form-check-label" for="bulkSetPlz" style="font-size:0.83rem;">Schülerkennzahl/bPK-BF als {{ idLabel }} setzen</label>
                   <div style="font-size:0.75rem;color:#8b949e;">Vorgabe BMB/Bildungsportal; gilt für neue und bestehende Benutzer.</div>
                 </div>
               </div>
@@ -458,6 +469,9 @@ const csvHasId = computed(() => usersStore.csvEntries.some((e) => String(e.id ||
 // Target field for the CSV Klasse column: 'abteilung' (department) or 'position' (jobTitle).
 const klasseAs = ref('abteilung')
 const klasseLabel = computed(() => (klasseAs.value === 'position' ? 'Position' : 'Abteilung'))
+// Target field for the CSV ID column (Schülerkennzahl/bPK-BF): 'postalCode' or 'position'; Position is exclusive with klasseAs.
+const idAs = ref('postalCode')
+const idLabel = computed(() => (idAs.value === 'position' ? 'Position' : 'Postleitzahl'))
 // Update mode: only existing users are updated unless "createMissing" is checked.
 const bulkUpdateMode = computed(() => bulkConfirm.updateDepartment || bulkConfirm.updateDisplayName)
 // License/password fields only matter when new users get created.
@@ -645,7 +659,7 @@ async function confirmBulkCreate() {
     klasseAs: klasseAs.value,
     updateDepartment: bulkConfirm.updateDepartment,
     updateDisplayName: bulkConfirm.updateDisplayName,
-    setPostalCode: csvHasId.value && bulkConfirm.setPostalCode,
+    idTarget: csvHasId.value && bulkConfirm.setPostalCode ? (idAs.value === 'position' ? 'JobTitle' : 'PostalCode') : '',
     skipCreate: bulkCreateFieldsDisabled.value,
     groupIds: bulkConfirm.groupIds
   })
