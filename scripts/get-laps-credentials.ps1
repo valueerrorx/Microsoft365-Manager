@@ -32,12 +32,12 @@ function Read-GraphProp {
     return $Obj.$Key
 }
 
-# LAPS passwords are UTF-16 LE strings stored as Base64 in Graph.
+# LAPS passwords are UTF-8 strings stored as Base64 in Graph.
 function Decode-LapsPassword {
     param([string]$B64)
     if (-not $B64) { return '' }
     try {
-        return [System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String($B64))
+        return [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($B64))
     } catch {
         return ''
     }
