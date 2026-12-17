@@ -33,8 +33,8 @@ Anna;Schmidt;202</pre>
                         <div style="font-size:0.78rem;color:#8b949e;margin-top:0.5rem;">
                             Pflicht: <strong>Vorname</strong> + <strong>Familienname</strong> (oder <strong>Nachname</strong>) für den Abgleich.
                             Optional: Spalte <strong>Schülerkennzahl</strong>, <strong>BPKBF</strong>, <strong>bPK:BF</strong> oder <strong>ID</strong>
-                            — Wert wird als <strong>Funktion</strong> gesetzt (= Microsoft-Feld <em>Position</em> / <em>Jobtitel</em>;
-                            <em>Funktion aus ID setzen</em>).
+                            — Wert wird als <strong>Postleitzahl</strong> gesetzt (= Microsoft-Feld <em>postalCode</em>, Vorgabe BMB/Bildungsportal für bPK-BF;
+                            <em>PLZ aus ID setzen</em>).
                             Weitere Zusatzspalten werden ignoriert.
                             Der UPN wird daraus exakt wie beim Erstellen gebildet
                             (Reihenfolge wählbar: <span style="font-family:monospace;">vorname.nachname</span>
@@ -115,9 +115,9 @@ Anna;Schmidt;202</pre>
                                 class="btn btn-outline-secondary btn-sm"
                                 :disabled="!matchedRows.length || !usersStore.users.length || usersStore.bulkRunning || !hasIdColumn"
                                 :title="hasIdColumn ? '' : 'CSV braucht Spalte Schülerkennzahl, BPKBF, bPK:BF oder ID'"
-                                @click="runSetJobTitleFromId"
+                                @click="runSetPostalCodeFromId"
                             >
-                                <i class="bi bi-briefcase me-1"></i> Funktion aus ID setzen
+                                <i class="bi bi-mailbox me-1"></i> PLZ aus ID setzen
                             </button>
                             <button
                                 class="btn btn-outline-secondary btn-sm"
@@ -144,7 +144,7 @@ Anna;Schmidt;202</pre>
                                     <th>Nachname</th>
                                     <th>Vorname</th>
                                     <th>Abteilung</th>
-                                    <th>Funktion/ID</th>
+                                    <th>PLZ/ID</th>
                                     <th>UPN</th>
                                     <th @click="toggleStatusSort" style="cursor:pointer;user-select:none;">
                                         Status
@@ -159,7 +159,7 @@ Anna;Schmidt;202</pre>
                                     <td>{{ row.entry.vorname }}</td>
                                     <td style="font-size:0.82rem;color:#8b949e;">{{ row.department || '—' }}</td>
                                     <td style="font-size:0.82rem;color:#8b949e;">
-                                        <span v-if="row.jobTitle" style="font-weight:600;color:#e6edf3;">{{ row.jobTitle }}</span>
+                                        <span v-if="row.postalCode" style="font-weight:600;color:#e6edf3;">{{ row.postalCode }}</span>
                                         <span v-else>—</span>
                                         <span
                                             v-if="row.csvId"
@@ -582,7 +582,7 @@ const rows = computed(() => {
     for (const r of built) {
         const u = (r.status === 'matched' || r.status === 'lazy') ? userByUpn.value.get(r.upn.toLowerCase()) : null
         r.department = u?.department || ''
-        r.jobTitle = u?.jobTitle || ''
+        r.postalCode = u?.postalCode || ''
         r.csvId = String(r.entry.id || '').trim()
     }
     return built
@@ -785,18 +785,18 @@ async function runSetOffice() {
     }
 }
 
-async function runSetJobTitleFromId() {
+async function runSetPostalCodeFromId() {
     if (!matchedRows.value.length) return
     usersStore.bulkRunning = true
     try {
         let skipped = 0
         const mappings = matchedRows.value
             .map((row) => {
-                const jobTitle = String(row.entry.id || '').trim()
-                if (!jobTitle) { skipped++; return null }
+                const postalCode = String(row.entry.id || '').trim()
+                if (!postalCode) { skipped++; return null }
                 const u = usersStore.users.find((x) => x.userPrincipalName?.toLowerCase() === row.upn?.toLowerCase())
-                if (u && (u.jobTitle || '') === jobTitle) { skipped++; return null }
-                return { upn: row.upn, jobTitle }
+                if (u && (u.postalCode || '') === postalCode) { skipped++; return null }
+                return { upn: row.upn, postalCode }
             })
             .filter(Boolean)
 
@@ -804,8 +804,8 @@ async function runSetJobTitleFromId() {
             authStore.showToast(skipped ? `Alle ${skipped} bereits gesetzt oder ohne ID` : 'Keine ID-Werte', 'info')
             return
         }
-        const { ok, fail } = await usersStore.setJobTitlesBatch(mappings)
-        const msg = `Funktion aus ID: ${ok}${skipped ? `, übersprungen: ${skipped}` : ''}${fail ? `, fehlgeschlagen: ${fail}` : ''}`
+        const { ok, fail } = await usersStore.setPostalCodesBatch(mappings)
+        const msg = `PLZ aus ID: ${ok}${skipped ? `, übersprungen: ${skipped}` : ''}${fail ? `, fehlgeschlagen: ${fail}` : ''}`
         if (fail && !ok) authStore.showToast(msg, 'error')
         else if (fail) authStore.showToast(msg, 'warning')
         else authStore.showToast(msg, 'success')

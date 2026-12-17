@@ -9,3 +9,6 @@ RULE^domain^active^active domain = tenant default VerifiedDomain; resolved in en
 IPC^domain^list^get-tenant-domains -> scripts/get-tenant-domains.ps1 {domains[{name,isDefault,isInitial,type}],defaultDomain}
 IPC^domain^pick^set-active-domain pins domain in userData/tenant-domain.json; pinned wins over script tenantDomain in onGraphResponse
 RULE^import^officeStamp^update-user-passwords.ps1 sets OfficeLocation="SJ YYYY/YY" (new SY from Sept) on every CSV user w/o own Büro incl existing → leavers = no current stamp; JS copy in CreateUsersView schoolYearOffice
+RULE^batch^idField^CSV ID col (Schülerkennzahl/BPKBF/bPK:BF/ID) → Graph postalCode (BMB Bildungsportal), not jobTitle; batch IPC set-postal-codes; create flow -SetPostalCode on update-user-passwords.ps1 (CSV col ID, new+existing)
+RULE^import^klasseAs^CSV Klasse col → UI radio (CreateUsersView klasseAs) abteilung=department | position=jobTitle; mapped in usersStore.runBulkCreate → PS CSV col Position; existing users only w/ -UpdateDepartment
+RULE^csv^encoding^decodeCsvBuffer: UTF-8 (fatal) else windows-1252 (not latin1); Č/Ć not in cp1252 → lost by Excel ANSI save → users must save "CSV UTF-8"; store warns on "?" in names

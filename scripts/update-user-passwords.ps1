@@ -19,11 +19,14 @@ param(
     [Parameter(Mandatory = $false)]
     [string]$TenantDomain = '',
 
-    # Bestehende Benutzer: Abteilung aus CSV übernehmen (sonst übersprungen).
+    # Bestehende Benutzer: Abteilung/Position aus CSV übernehmen (sonst übersprungen).
     [switch]$UpdateDepartment,
 
     # Bestehende Benutzer: Anzeigename "Nachname Vorname" neu setzen.
     [switch]$UpdateDisplayName,
+
+    # CSV-Spalte ID (Schülerkennzahl/bPK-BF) als Postleitzahl setzen (Vorgabe BMB/Bildungsportal), neu + bestehend.
+    [switch]$SetPostalCode,
 
     # Nicht vorhandene Benutzer nicht anlegen (nur aktualisieren).
     [switch]$SkipCreate,
@@ -165,10 +168,12 @@ foreach ($row in $csvData) {
     $Vorname = "$($row.Vorname)".Trim()
     $Nachname = "$($row.Nachname)".Trim()
     $Abteilung = "$($row.Abteilung)".Trim()
+    $JobTitle = "$($row.Position)".Trim()
     $OfficeLocation = "$($row.'Büro')".Trim()
     if ([string]::IsNullOrWhiteSpace($OfficeLocation)) { $OfficeLocation = "$($row.Buero)".Trim() }
     if ([string]::IsNullOrWhiteSpace($OfficeLocation)) { $OfficeLocation = "$($row.OfficeLocation)".Trim() }
     $Password = "$($row.NewPassword)".Trim()
+    $PostalCode = if ($SetPostalCode) { "$($row.ID)".Trim() } else { '' }
     
     # Verwende bereits normalisierte Werte aus CSV, falls vorhanden
     $VornameNormalized = "$($row.VornameNormalized)".Trim()
@@ -249,6 +254,8 @@ foreach ($row in $csvData) {
         if (-not [string]::IsNullOrWhiteSpace($Abteilung)) {
             $newUserParams['Department'] = $Abteilung
         }
+        if (-not [string]::IsNullOrWhiteSpace($JobTitle)) { $newUserParams['JobTitle'] = $JobTitle }
+        if (-not [string]::IsNullOrWhiteSpace($PostalCode)) { $newUserParams['PostalCode'] = $PostalCode }
         $newUserParams['OfficeLocation'] = if ([string]::IsNullOrWhiteSpace($OfficeLocation)) { $schoolYearOffice } else { $OfficeLocation }
 
         try {
@@ -344,11 +351,13 @@ foreach ($row in $csvData) {
         }
     } else {
         # Bestehender Benutzer: nur Abteilung/Anzeigename (optional) + Schuljahr-Stempel im Büro (nie Passwort/Lizenz).
-        $updateMode = ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($Abteilung)) -or $UpdateDisplayName
+        $updateMode = ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace("$Abteilung$JobTitle")) -or $UpdateDisplayName
         $updateParams = @{}
         if ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($Abteilung)) { $updateParams['Department'] = $Abteilung }
+        if ($UpdateDepartment -and -not [string]::IsNullOrWhiteSpace($JobTitle)) { $updateParams['JobTitle'] = $JobTitle }
         if ($UpdateDisplayName) { $updateParams['DisplayName'] = $DisplayName }
         if ([string]::IsNullOrWhiteSpace($OfficeLocation)) { $updateParams['OfficeLocation'] = $schoolYearOffice }
+        if (-not [string]::IsNullOrWhiteSpace($PostalCode)) { $updateParams['PostalCode'] = $PostalCode }
         if ($updateParams.Count -eq 0) {
             Write-Host "Benutzer existiert bereits, übersprungen: $UPN" -ForegroundColor Yellow
             continue

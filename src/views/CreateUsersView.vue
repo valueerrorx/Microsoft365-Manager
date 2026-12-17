@@ -95,15 +95,30 @@
     <div v-if="tab === 'csv'" class="content-card" style="border-top-left-radius:0;border-top-right-radius:0;">
       <div class="content-card-body">
         <!-- Import Area -->
-        <div class="d-flex align-items-center gap-2 mb-4 flex-wrap">
+        <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
           <button class="btn btn-primary" @click="importCsv">
             <i class="bi bi-upload me-1"></i> CSV-Datei importieren
           </button>
           <button v-if="usersStore.csvEntries.length" class="btn btn-outline-secondary" @click="usersStore.csvEntries = []">
             <i class="bi bi-x-circle me-1"></i> Liste leeren
           </button>
-          <span class="ms-2" style="font-size:0.8rem;color:#8b949e;">Schema für Abgleich:</span>
+        </div>
+        <!-- Import options: label column + aligned radio columns (grid, see .csv-opts) -->
+        <div class="csv-opts mb-4">
+          <span class="csv-opts-label">Schema für Abgleich:</span>
           <UpnOrderRadios name="upn-order-csv" />
+          <span class="csv-opts-label">Spalte Klasse:</span>
+          <div style="line-height:1.2;" role="radiogroup" aria-label="Klasse verwenden als">
+            <span style="color:#8b949e;">Feld:</span>
+            <label class="d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;color:#e6edf3;">
+              <input v-model="klasseAs" class="form-check-input mt-0" type="radio" name="klasse-as" value="abteilung" style="width:14px;height:14px;flex:none;" />
+              Abteilung
+            </label>
+            <label class="d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;color:#e6edf3;">
+              <input v-model="klasseAs" class="form-check-input mt-0" type="radio" name="klasse-as" value="position" style="width:14px;height:14px;flex:none;" />
+              Position
+            </label>
+          </div>
         </div>
 
         <!-- CSV Format Info -->
@@ -115,10 +130,37 @@
             <pre style="font-family:monospace;font-size:0.78rem;color:#8b949e;margin:0;white-space:pre-wrap;">Vorname;Nachname;Geburtsdatum;Klasse
 Max;Mustermann;01.02.2010;3AHIT
 Anna;Schmidt;15.09.2009;4BHIT</pre>
-            <div style="font-size:0.78rem;color:#8b949e;margin-top:0.5rem;">
-              Trennzeichen: Semikolon oder Komma. Encoding: UTF-8 oder Windows-1252 (Excel).
-              Spalte „Abteilung“ oder „Klasse“ → Abteilung. Passwort = Präfix.Geburtsdatum (Präfix beim Erstellen).
-              UPN-Schema oben wählen (gilt für Abgleich + Erstellen). Benutzertyp und Passwortwechsel werden beim Erstellen abgefragt.
+            <div style="font-size:0.78rem;color:#8b949e;margin-top:0.75rem;line-height:1.6;">
+              <div style="color:#c9d1d9;font-weight:600;">Spalten → Microsoft-Feld</div>
+              <ul style="margin:0.15rem 0 0.5rem;padding-left:1.1rem;">
+                <li><strong>Vorname</strong>, <strong>Nachname</strong> → Name + UPN (Pflicht)</li>
+                <li><strong>Geburtsdatum</strong> → Passwort = <span style="font-family:monospace;">Präfix.Geburtsdatum</span> (Präfix beim Erstellen)</li>
+                <li>
+                  <strong>Klasse</strong> (oder Abteilung) → <em>Abteilung</em> (department) <em>oder</em> <em>Position</em> (jobTitle)
+                  <div style="font-size:0.72rem;">Ziel oben bei „Spalte Klasse“ wählen.</div>
+                </li>
+                <li>
+                  <strong>Schülerkennzahl</strong>, <strong>BPKBF</strong>, <strong>bPK:BF</strong> oder <strong>ID</strong> → <em>Postleitzahl</em> (postalCode)
+                  <div style="font-size:0.72rem;">Vorgabe BMB/Bildungsportal für bPK-BF; beim Erstellen abwählbar.</div>
+                </li>
+              </ul>
+              <div style="color:#c9d1d9;font-weight:600;">Hinweise</div>
+              <ul style="margin:0.15rem 0 0;padding-left:1.1rem;">
+                <li>Trennzeichen: Semikolon oder Komma</li>
+                <li>
+                  Encoding: in Excel <strong>„CSV UTF-8“</strong> speichern
+                  <div style="font-size:0.72rem;">Normales „CSV“ (Windows-1252) kennt kein Č/Ć — diese Zeichen gehen beim Speichern verloren.</div>
+                </li>
+                <li>Groß-/Kleinschreibung der Spaltennamen egal</li>
+                <li>UPN-Schema oben wählen (gilt für Abgleich + Erstellen)</li>
+                <li>
+                  Beim Erstellen wählbar:
+                  <div style="font-size:0.72rem;">
+                    Lizenz · Gruppen · Passwort-Präfix · Passwortwechsel bei Anmeldung · PLZ aus Schülerkennzahl/bPK-BF<br />
+                    Bestehende Benutzer nur aktualisieren: Abteilung/Position und/oder Anzeigename (optional fehlende anlegen)
+                  </div>
+                </li>
+              </ul>
             </div>
             <a href="#" @click.prevent="downloadSampleCsv(sampleCsvUrl, 'user-list.csv')" style="display:inline-block;font-size:0.78rem;margin-top:0.5rem;color:#58a6ff;">
               <i class="bi bi-download me-1"></i> Beispiel-CSV herunterladen
@@ -159,7 +201,8 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <th>#</th>
                   <th>Vorname</th>
                   <th>Nachname</th>
-                  <th>Abteilung</th>
+                  <th>{{ klasseLabel }}</th>
+                  <th v-if="csvHasId">ID / bPK-BF</th>
                   <th>Geburtsdatum</th>
                   <th>UPN Vorschau</th>
                   <th>Status</th>
@@ -180,6 +223,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <td><input v-model="entry.vorname" type="text" class="form-control form-control-sm" /></td>
                   <td><input v-model="entry.nachname" type="text" class="form-control form-control-sm" /></td>
                   <td><input v-model="entry.abteilung" type="text" class="form-control form-control-sm" /></td>
+                  <td v-if="csvHasId"><input v-model="entry.id" type="text" class="form-control form-control-sm" /></td>
                   <td><input v-model="entry.geburtsdatum" type="text" class="form-control form-control-sm" /></td>
                   <td style="font-family:monospace;font-size:0.72rem;color:#8b949e;">{{ entryLocalPart(entry) }}</td>
                   <td style="font-size:0.8rem;white-space:nowrap;">
@@ -241,11 +285,6 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
 
             <div class="row g-4">
               <div class="col-md-6">
-                <div class="mb-3">
-                  <div style="font-size:0.8rem;color:#8b949e;margin-bottom:0.35rem;">UPN-Schema</div>
-                  <UpnOrderRadios name="upn-order-confirm" />
-                </div>
-
                 <div
                   class="alert mb-3 py-2"
                   style="background:rgba(88,166,255,0.08);border:1px solid rgba(88,166,255,0.25);color:#e6edf3;font-size:0.83rem;"
@@ -299,11 +338,17 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
                   <input class="form-check-input" type="checkbox" v-model="bulkConfirm.forceChange" id="bulkForce" :disabled="bulkCreateFieldsDisabled" />
                   <label class="form-check-label" for="bulkForce" style="font-size:0.83rem;">Passwort bei nächster Anmeldung ändern</label>
                 </div>
+
+                <div v-if="csvHasId" class="form-check mb-3">
+                  <input class="form-check-input" type="checkbox" v-model="bulkConfirm.setPostalCode" id="bulkSetPlz" />
+                  <label class="form-check-label" for="bulkSetPlz" style="font-size:0.83rem;">Schülerkennzahl/bPK-BF als Postleitzahl setzen</label>
+                  <div style="font-size:0.75rem;color:#8b949e;">Vorgabe BMB/Bildungsportal; gilt für neue und bestehende Benutzer.</div>
+                </div>
               </div>
               <div class="col-md-6">
                 <div class="form-check mb-3">
                   <input class="form-check-input" type="checkbox" v-model="bulkConfirm.updateDepartment" id="bulkUpdDept" />
-                  <label class="form-check-label" for="bulkUpdDept" style="font-size:0.83rem;">Abteilung bestehender Benutzer aktualisieren</label>
+                  <label class="form-check-label" for="bulkUpdDept" style="font-size:0.83rem;">{{ klasseLabel }} bestehender Benutzer aktualisieren</label>
                 </div>
 
                 <div class="form-check mb-1">
@@ -394,7 +439,7 @@ const sampleCsvUrl = import.meta.env.BASE_URL + 'user-list.csv'
 
 const tab = ref('single')
 const pwValid = computed(() => validatePassword(singleForm.newPassword).valid)
-const bulkConfirm = reactive({ show: false, licenseSkuId: '', forceChange: true, updateDepartment: false, updateDisplayName: false, createMissing: false, groupIds: [], pwPrefix: 'Pw' })
+const bulkConfirm = reactive({ show: false, licenseSkuId: '', forceChange: true, updateDepartment: false, updateDisplayName: false, setPostalCode: true, createMissing: false, groupIds: [], pwPrefix: 'Pw' })
 const bulkGroupSearch = ref('')
 // School-year stamp shown in the dialog; must match $schoolYearOffice in update-user-passwords.ps1 (new year from September).
 const schoolYearOffice = computed(() => {
@@ -408,6 +453,11 @@ const filteredBulkGroups = computed(() => {
   return groupsStore.groups.filter((g) => !g.isDynamic && (!q ||
     (g.displayName || '').toLowerCase().includes(q) || (g.mailNickname || '').toLowerCase().includes(q)))
 })
+// CSV has an ID column (Schülerkennzahl/BPKBF/bPK:BF/ID) → offer writing it to postalCode.
+const csvHasId = computed(() => usersStore.csvEntries.some((e) => String(e.id || '').trim()))
+// Target field for the CSV Klasse column: 'abteilung' (department) or 'position' (jobTitle).
+const klasseAs = ref('abteilung')
+const klasseLabel = computed(() => (klasseAs.value === 'position' ? 'Position' : 'Abteilung'))
 // Update mode: only existing users are updated unless "createMissing" is checked.
 const bulkUpdateMode = computed(() => bulkConfirm.updateDepartment || bulkConfirm.updateDisplayName)
 // License/password fields only matter when new users get created.
@@ -592,8 +642,10 @@ async function confirmBulkCreate() {
   usersStore.failedUsers = []
   usersStore.failedUserDetails = {}
   await usersStore.runBulkCreate(bulkConfirm.licenseSkuId, {
+    klasseAs: klasseAs.value,
     updateDepartment: bulkConfirm.updateDepartment,
     updateDisplayName: bulkConfirm.updateDisplayName,
+    setPostalCode: csvHasId.value && bulkConfirm.setPostalCode,
     skipCreate: bulkCreateFieldsDisabled.value,
     groupIds: bulkConfirm.groupIds
   })
@@ -602,6 +654,21 @@ async function confirmBulkCreate() {
 </script>
 
 <style scoped>
+/* CSV import options: labels left, radio groups share the same column widths. */
+.csv-opts {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+  font-size: 0.8rem;
+}
+.csv-opts-label { color: #8b949e; }
+.csv-opts :deep([role="radiogroup"]) {
+  display: grid !important;
+  grid-template-columns: 3rem 10rem max-content;
+  gap: 0 0.5rem !important; /* same gap for both groups (UpnOrderRadios brings gap-2) */
+  align-items: center;
+}
 .group-picker-list { max-height: 180px; overflow: auto; border: 1px solid #30363d; border-radius: 6px; background: rgba(0, 0, 0, 0.12); }
 .group-picker-row { cursor: pointer; border-bottom: 1px solid rgba(48, 54, 61, 0.55); margin: 0; }
 .group-picker-row:hover { background: rgba(88, 166, 255, 0.06); }

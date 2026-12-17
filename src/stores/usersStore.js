@@ -6,6 +6,16 @@ import { useAuthStore } from './authStore'
 import { useUpnOrderStore } from './upnOrderStore'
 import { a3LicenseBucket, licenseListSortRank } from '../utils/licenseLabel.js'
 
+// Warns when CSV names contain "?" — chars like Č/Ć missing in Windows-1252 were lost when Excel saved as ANSI CSV.
+function warnLostCsvChars(entries, auth) {
+  const bad = entries.filter((e) => `${e.vorname || ''}${e.nachname || ''}`.includes('?'))
+  if (!bad.length) return
+  const sample = bad.slice(0, 3).map((e) => `${e.vorname} ${e.nachname}`).join(', ')
+  const msg = `${bad.length} Namen mit "?" (z.B. ${sample}) — Sonderzeichen wie Č/Ć verloren. In Excel als "CSV UTF-8" speichern.`
+  auth.addLog({ type: 'warning', message: msg })
+  auth.showToast(msg, 'warning')
+}
+
 export const useUsersStore = defineStore('users', {
   state: () => ({
     users: [],
@@ -383,26 +393,26 @@ export const useUsersStore = defineStore('users', {
       }
     },
 
-    // Per-user jobTitle from CSV ID mappings via Graph $batch.
-    async setJobTitlesBatch(mappings) {
+    // Per-user postalCode (bPK-BF for BMB Bildungsportal) from CSV ID mappings via Graph $batch.
+    async setPostalCodesBatch(mappings) {
       const auth = useAuthStore()
       const list = (Array.isArray(mappings) ? mappings : [])
         .map((m) => ({
           upn: String(m?.upn || '').trim(),
-          jobTitle: String(m?.jobTitle || '').trim()
+          postalCode: String(m?.postalCode || '').trim()
         }))
-        .filter((m) => m.upn && m.jobTitle)
+        .filter((m) => m.upn && m.postalCode)
       if (!list.length) return { ok: 0, fail: 0 }
-      auth.addLog({ type: 'info', message: `Batch-Funktion (aus ID): ${list.length} Benutzer` })
+      auth.addLog({ type: 'info', message: `Batch-PLZ (aus ID): ${list.length} Benutzer` })
       try {
-        const result = await window.ipcRenderer.invoke('set-job-titles', { mappings: list })
+        const result = await window.ipcRenderer.invoke('set-postal-codes', { mappings: list })
         const updatedUpns = Array.isArray(result.updatedUpns) ? result.updatedUpns : []
         const errors = Array.isArray(result.errors) ? result.errors : []
-        const titleByUpn = new Map(list.map((m) => [m.upn.toLowerCase(), m.jobTitle]))
+        const codeByUpn = new Map(list.map((m) => [m.upn.toLowerCase(), m.postalCode]))
         for (const upn of updatedUpns) {
           const idx = this.users.findIndex(u => String(u.userPrincipalName || '').toLowerCase() === String(upn).toLowerCase())
-          const jobTitle = titleByUpn.get(String(upn).toLowerCase())
-          if (idx !== -1 && jobTitle) this.users[idx] = { ...this.users[idx], jobTitle }
+          const postalCode = codeByUpn.get(String(upn).toLowerCase())
+          if (idx !== -1 && postalCode) this.users[idx] = { ...this.users[idx], postalCode }
         }
         for (const err of errors) {
           auth.addLog({ type: 'error', message: `${err.upn}: ${err.message}` })
@@ -495,6 +505,7 @@ export const useUsersStore = defineStore('users', {
           this.csvEntries = dataResult.data
           auth.addLog({ type: 'success', message: `${dataResult.data.length} Einträge aus CSV importiert` })
           auth.showToast(`${dataResult.data.length} Einträge importiert`, 'success')
+          warnLostCsvChars(dataResult.data, auth)
         }
       } else {
         auth.showToast(result.message || 'Importfehler', 'error')
@@ -519,13 +530,14 @@ export const useUsersStore = defineStore('users', {
           this.batchConfirmedMatches = {}
           auth.addLog({ type: 'success', message: `${dataResult.data.length} Einträge aus CSV importiert` })
           auth.showToast(`${dataResult.data.length} Einträge importiert`, 'success')
+          warnLostCsvChars(dataResult.data, auth)
         }
       } else {
         auth.showToast(result.message || 'Importfehler', 'error')
       }
     },
 
-    async runBulkCreate(licenseSkuId = '', { updateDepartment = false, updateDisplayName = false, skipCreate = false, groupIds = [] } = {}) {
+    async runBulkCreate(licenseSkuId = '', { klasseAs = 'abteilung', updateDepartment = false, updateDisplayName = false, setPostalCode = false, skipCreate = false, groupIds = [] } = {}) {
       const auth = useAuthStore()
       const upnOrder = useUpnOrderStore().order
       this.bulkRunning = true
@@ -535,6 +547,10 @@ export const useUsersStore = defineStore('users', {
 
       // Serialize to plain objects — Vue reactive proxies don't clone correctly over IPC
       const plainEntries = JSON.parse(JSON.stringify(this.csvEntries))
+      // Klasse column goes to jobTitle (Position) instead of department when chosen in the UI.
+      if (klasseAs === 'position') {
+        for (const e of plainEntries) { e.jobTitle = e.abteilung; e.abteilung = '' }
+      }
 
       auth.addLog({ type: 'info', message: `Starte Massenoperation für ${plainEntries.length} Benutzer...` })
       auth.addLog({ type: 'info', message: 'PowerShell wird gestartet — beim ersten Mal öffnet sich ein Browser zur Anmeldung.' })
@@ -550,7 +566,7 @@ export const useUsersStore = defineStore('users', {
       auth.addLog({ type: 'info', message: `${syncResult.count} Einträge übertragen, PowerShell läuft...` })
 
       try {
-        const result = await window.ipcRenderer.invoke('run-password-update', { upnOrder, licenseSkuId, updateDepartment, updateDisplayName, skipCreate, groupIds: [...groupIds] })
+        const result = await window.ipcRenderer.invoke('run-password-update', { upnOrder, licenseSkuId, updateDepartment, updateDisplayName, setPostalCode, skipCreate, groupIds: [...groupIds] })
         this.failedUsers = result.failedUsers || []
         this.failedUserDetails = result.failedUserDetails || {}
         if (result.status === 'ok') {

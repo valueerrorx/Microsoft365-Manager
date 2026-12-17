@@ -649,7 +649,7 @@ const PARALLEL_PS_SCRIPTS = new Set([
   'scripts/update-user-licenses.ps1',
   'scripts/set-department.ps1',
   'scripts/set-office-location.ps1',
-  'scripts/set-job-titles.ps1',
+  'scripts/set-postal-codes.ps1',
   'scripts/set-user-licenses-batch.ps1',
   'scripts/update-user.ps1',
   'scripts/set-users-enabled.ps1'
@@ -971,7 +971,8 @@ function decodeCsvBuffer(buffer) {
     // fatal:true throws on invalid UTF-8 sequences -> not a UTF-8 file.
     return new TextDecoder('utf-8', { fatal: true }).decode(buf)
   } catch {
-    return buf.toString('latin1')
+    // Excel "CSV" (ANSI) = Windows-1252; latin1 would garble Š/š/Ž/ž/€.
+    return new TextDecoder('windows-1252').decode(buf)
   }
 }
 
@@ -1075,12 +1076,12 @@ function parseDeviceCsvText(text) {
 }
 
 function toSemicolonCsv(entries) {
-  const lines = ['Vorname;Nachname;VornameNormalized;NachnameNormalized;Abteilung;Büro;UserType;NewPassword;ForceChange']
+  const lines = ['Vorname;Nachname;VornameNormalized;NachnameNormalized;Abteilung;Büro;UserType;NewPassword;ForceChange;ID;Position']
   for (const e of entries) {
     const esc = (s) => String(s || '').replaceAll(';', ',')
     const vn = e.vornameNormalized || normalizeForUPN(e.vorname || '')
     const nn = e.nachnameNormalized || normalizeForUPN(e.nachname || '')
-    lines.push(`${esc(e.vorname)};${esc(e.nachname)};${vn};${nn};${esc(e.abteilung)};${esc(e.officeLocation)};${esc(e.userType)};${esc(e.newPassword)};${e.forceChange ? '1' : '0'}`)
+    lines.push(`${esc(e.vorname)};${esc(e.nachname)};${vn};${nn};${esc(e.abteilung)};${esc(e.officeLocation)};${esc(e.userType)};${esc(e.newPassword)};${e.forceChange ? '1' : '0'};${esc(e.id)};${esc(e.jobTitle)}`)
   }
   return lines.join('\n')
 }
@@ -1283,6 +1284,7 @@ ipcMain.handle('set-csv-data', async (_event, data) => {
       nachnameNormalized: normalizeForUPN(nachname),
       abteilung: String(e.abteilung || '').trim(),
       officeLocation: String(e.officeLocation || '').trim(),
+      jobTitle: String(e.jobTitle || '').trim(),
       id: String(e.id || '').trim(),
       userType: String(e.userType || 'Schüler').trim(),
       newPassword: String(e.newPassword || ''),
@@ -1296,7 +1298,7 @@ ipcMain.handle('normalize-for-upn', async (_event, text) => normalizeForUPN(text
 
 // ===================== IPC: Bulk Create/Update =====================
 
-ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, updateDepartment, updateDisplayName, skipCreate, groupIds = [] } = {}) => {
+ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, updateDepartment, updateDisplayName, setPostalCode, skipCreate, groupIds = [] } = {}) => {
   try {
     if (!csvData?.length) {
       uiSend('pwsh-log', { type: 'error', message: 'FEHLER: Keine CSV-Daten vorhanden. Bitte zuerst Daten hinzufügen.' })
@@ -1346,6 +1348,7 @@ ipcMain.handle('run-password-update', async (_event, { upnOrder, licenseSkuId, u
     const pwsh = spawn(psCmd, buildPsSpawnArgs(scriptPath, ['-CSVPath', tmpCsv, '-UpnOrder', order, '-LicenseSkuId', skuId, '-TenantDomain', lastKnownTenantDomain,
       ...(updateDepartment ? ['-UpdateDepartment'] : []),
       ...(updateDisplayName ? ['-UpdateDisplayName'] : []),
+      ...(setPostalCode ? ['-SetPostalCode'] : []),
       ...(skipCreate ? ['-SkipCreate'] : []),
       ...(groupIds.length ? ['-GroupIds', groupIds.filter((g) => /^[0-9a-f-]{36}$/i.test(g)).join(',')] : [])]), {
       cwd: path.dirname(tmpCsv), env
@@ -1692,21 +1695,21 @@ ipcMain.handle('set-user-licenses-batch', async (_event, { upns = [], skuId = ''
   }
 })
 
-ipcMain.handle('set-job-titles', async (_event, { mappings = [] } = {}) => {
+ipcMain.handle('set-postal-codes', async (_event, { mappings = [] } = {}) => {
   const empty = { status: 'error', message: 'mappings erforderlich', updated: 0, failed: 0, updatedUpns: [], errors: [] }
   try {
     const list = (Array.isArray(mappings) ? mappings : [])
       .map((m) => ({
         upn: String(m?.upn || '').trim(),
-        jobTitle: String(m?.jobTitle || '').trim()
+        postalCode: String(m?.postalCode || '').trim()
       }))
-      .filter((m) => m.upn && m.jobTitle)
+      .filter((m) => m.upn && m.postalCode)
     if (!list.length) return { ...empty, message: 'Keine gültigen Mappings' }
-    const tmpPath = path.join(os.tmpdir(), `job-titles-${Date.now()}.json`)
+    const tmpPath = path.join(os.tmpdir(), `postal-codes-${Date.now()}.json`)
     await fs.writeFile(tmpPath, JSON.stringify(list), 'utf8')
     let data
     try {
-      const result = await runPsScript('scripts/set-job-titles.ps1', ['-MappingsPath', tmpPath], (log) => {
+      const result = await runPsScript('scripts/set-postal-codes.ps1', ['-MappingsPath', tmpPath], (log) => {
         uiSend('ps-operation-log', log)
       })
       if (result.exitCode === -1 && !result.stdout) {
