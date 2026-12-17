@@ -95,13 +95,15 @@
     <div v-if="tab === 'csv'" class="content-card" style="border-top-left-radius:0;border-top-right-radius:0;">
       <div class="content-card-body">
         <!-- Import Area -->
-        <div class="d-flex gap-2 mb-4">
+        <div class="d-flex align-items-center gap-2 mb-4 flex-wrap">
           <button class="btn btn-primary" @click="importCsv">
             <i class="bi bi-upload me-1"></i> CSV-Datei importieren
           </button>
           <button v-if="usersStore.csvEntries.length" class="btn btn-outline-secondary" @click="usersStore.csvEntries = []">
             <i class="bi bi-x-circle me-1"></i> Liste leeren
           </button>
+          <span class="ms-2" style="font-size:0.8rem;color:#8b949e;">Schema für Abgleich:</span>
+          <UpnOrderRadios name="upn-order-csv" />
         </div>
 
         <!-- CSV Format Info -->
@@ -116,7 +118,7 @@ Anna;Schmidt;15.09.2009;4BHIT</pre>
             <div style="font-size:0.78rem;color:#8b949e;margin-top:0.5rem;">
               Trennzeichen: Semikolon oder Komma. Encoding: UTF-8 oder Windows-1252 (Excel).
               Spalte „Abteilung“ oder „Klasse“ → Abteilung. Passwort = Präfix.Geburtsdatum (Präfix beim Erstellen).
-              UPN-Schema, Benutzertyp und Passwortwechsel werden beim Erstellen abgefragt.
+              UPN-Schema oben wählen (gilt für Abgleich + Erstellen). Benutzertyp und Passwortwechsel werden beim Erstellen abgefragt.
             </div>
             <a href="#" @click.prevent="downloadSampleCsv(sampleCsvUrl, 'user-list.csv')" style="display:inline-block;font-size:0.78rem;margin-top:0.5rem;color:#58a6ff;">
               <i class="bi bi-download me-1"></i> Beispiel-CSV herunterladen
